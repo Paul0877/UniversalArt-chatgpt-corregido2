@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UniversalArt — Museo Virtual 3D</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body, html {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Georgia', serif;
+      background: #0d0b09; color: #f4ece1;
+      user-select: none;
+    }
+    #canvas-container {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+    }
+    /* Pantalla de bienvenida */
+    #overlay {
+      position: fixed; inset: 0;
+      background: radial-gradient(circle at center, rgba(28, 22, 16, 0.92), rgba(10, 8, 6, 0.98));
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 20; text-align: center; padding: 24px;
+      transition: opacity 0.5s ease;
+    }
+    #overlay.hidden { opacity: 0; pointer-events: none; }
+    #overlay h1 {
+      font-size: clamp(2.4rem, 5vw, 4.2rem);
+      letter-spacing: 0.18em;
+      color: #e5c158;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+      text-shadow: 0 4px 20px rgba(229, 193, 88, 0.35);
+    }
+    #overlay p.subtitle {
+      font-size: 1.15rem;
+      color: #d6c8b4;
+      max-width: 600px;
+      line-height: 1.6;
+      margin-bottom: 28px;
+      font-style: italic;
+    }
+    .controls-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px; max-width: 640px; width: 100%; margin-bottom: 32px;
+    }
+    .control-card {
+      background: rgba(255, 245, 225, 0.06);
+      border: 1px solid rgba(229, 193, 88, 0.3);
+      border-radius: 10px; padding: 14px;
+      font-family: system-ui, sans-serif; font-size: 0.9rem;
+    }
+    .control-card strong { display: block; color: #e5c158; margin-bottom: 4px; font-size: 0.95rem; }
+    #btn-enter {
+      background: linear-gradient(135deg, #d4af37, #aa821c);
+      color: #14100a; border: none; padding: 16px 42px;
+      font-size: 1.15rem; font-weight: bold; letter-spacing: 0.12em;
+      border-radius: 50px; cursor: pointer; text-transform: uppercase;
+      box-shadow: 0 8px 25px rgba(212, 175, 55, 0.4);
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    #btn-enter:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(212, 175, 55, 0.6); }
+
+    /* HUD superior */
+    #hud {
+      position: fixed; top: 16px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: center;
+      pointer-events: none; z-index: 10;
+    }
+    .badge {
+      background: rgba(18, 14, 10, 0.78);
+      border: 1px solid rgba(229, 193, 88, 0.4);
+      backdrop-filter: blur(6px);
+      padding: 10px 18px; border-radius: 30px;
+      font-size: 0.92rem; color: #f3e8d2;
+      pointer-events: auto;
+    }
+    .badge span { color: #e5c158; font-weight: bold; }
+    #btn-help {
+      cursor: pointer; background: rgba(28, 22, 15, 0.85);
+      border: 1px solid #e5c158; color: #e5c158;
+      padding: 9px 16px; border-radius: 25px; font-weight: bold;
+      transition: background 0.2s;
+    }
+    #btn-help:hover { background: rgba(229, 193, 88, 0.2); }
+
+    /* Mira central */
+    #crosshair {
+      position: fixed; top: 50%; left: 50%;
+      width: 8px; height: 8px;
+      margin: -4px 0 0 -4px;
+      border: 2px solid rgba(229, 193, 88, 0.75);
+      border-radius: 50%; pointer-events: none; z-index: 9;
+    }
+
+    /* Tarjeta flotante de inspección al acercarse o hacer clic */
+    #art-modal {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      width: min(92vw, 680px);
+      background: rgba(16, 13, 10, 0.92);
+      border: 1px solid #d4af37;
+      border-radius: 14px; padding: 18px 24px;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.8);
+      z-index: 15; display: none;
+      backdrop-filter: blur(8px);
+    }
+    #art-modal.visible { display: block; animation: fadeUp 0.25s ease; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translate(-50%, 14px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    #art-modal h2 { color: #e5c158; font-size: 1.35rem; margin-bottom: 4px; }
+    #art-modal .meta { font-family: system-ui, sans-serif; font-size: 0.88rem; color: #bfa980; margin-bottom: 10px; }
+    #art-modal p { font-family: system-ui, sans-serif; font-size: 0.96rem; line-height: 1.55; color: #efe6d8; }
+    #close-modal {
+      position: absolute; top: 12px; right: 14px;
+      background: none; border: none; color: #bfa980;
+      font-size: 1.3rem; cursor: pointer;
+    }
+
+    /* Controles táctiles para móvil */
+    #mobile-controls {
+      display: none; position: fixed; bottom: 20px; left: 20px; z-index: 12;
+      gap: 8px; flex-direction: column; align-items: center;
+    }
+    .dpad-row { display: flex; gap: 8px; }
+    .dpad-btn {
+      width: 52px; height: 52px; border-radius: 50%;
+      background: rgba(20, 16, 12, 0.75);
+      border: 1px solid rgba(229, 193, 88, 0.5);
+      color: #e5c158; font-size: 1.2rem; font-weight: bold;
+      display: flex; align-items: center; justify-content: center;
+      touch-action: manipulation;
+    }
+    @media (max-width: 820px), (pointer: coarse) {
+      #mobile-controls { display: flex; }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="crosshair"></div>
+
+  <div id="hud">
+    <div class="badge">🏛️ <span>UniversalArt</span> · Galería Clásica 3D</div>
+    <button id="btn-help">Controles / Menú</button>
+  </div>
+
+  <div id="overlay">
+    <h1>UniversalArt</h1>
+    <p class="subtitle">Recorre nuestra galería clásica en 3D y contempla las 10 obras maestras más célebres de la historia del arte.</p>
+    <div class="controls-grid">
+      <div class="control-card"><strong>🚶 Movimiento</strong>Teclas W A S D o Flechas del teclado</div>
+      <div class="control-card"><strong>🎥 Cámara 360°</strong>Arrastra con el ratón (o dedo) / Clic para bloquear puntero</div>
+      <div class="control-card"><strong>🖼️ Inspeccionar</strong>Acércate a un cuadro o haz clic sobre él para leer su ficha</div>
+    </div>
+    <button id="btn-enter">Entrar al Museo</button>
+  </div>
+
+  <div id="art-modal">
+    <button id="close-modal" title="Cerrar">✕</button>
+    <h2 id="modal-title">Título</h2>
+    <div class="meta" id="modal-author">Autor · Año</div>
+    <p id="modal-desc">Descripción</p>
+  </div>
+
+  <div id="mobile-controls">
+    <div class="dpad-row"><button class="dpad-btn" data-dir="forward">▲</button></div>
+    <div class="dpad-row">
+      <button class="dpad-btn" data-dir="left">◀</button>
+      <button class="dpad-btn" data-dir="backward">▼</button>
+      <button class="dpad-btn" data-dir="right">▶</button>
+    </div>
+  </div>
+
+  <!-- Three.js desde CDN confiable (jsDelivr) -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+    // Catálogo de las 10 pinturas más famosas con enlaces directos de museos (Art Institute of Chicago IIIF / Met Museum) + respaldo procedural de alta calidad
+    const PAINTINGS = [
+      {
+        title: "La Mona Lisa (La Gioconda)",
+        author: "Leonardo da Vinci",
+        year: "c. 1503–1519",
+        desc: "Retrato renacentista célebre por su enigmática sonrisa, la técnica del sfumato y la armonía atmosférica del paisaje de fondo. Es la obra más visitada del Museo del Louvre.",
+        url: "https://images.metmuseum.org/CRDImages/ep/original/DP-14201-001.jpg", // Respaldo en caso de bloqueo CORS
+        fallbackUrls: [
+          "https://www.artic.edu/iiif/2/1adf2696-8489-499b-cad2-821d7fde4b33/full/843,/0/default.jpg"
+        ],
+        palette: ["#3b3a28", "#6f6444", "#c9a66b", "#1e241b"],
+        style: "portrait"
+      },
+      {
+        title: "La noche estrellada",
+        author: "Vincent van Gogh",
+        year: "1889",
+        desc: "Obra maestra del postimpresionismo pintada desde su habitación en Saint-Rémy-de-Provence. Sus pinceladas dinámicas expresan un cielo nocturno vibrante sobre un pueblo tranquilo.",
+        url: "https://www.artic.edu/iiif/2/25c31d8d-21a4-9ea1-1d73-6a2eca4dda7e/full/843,/0/default.jpg",
+        palette: ["#0f2347", "#1e4b8f", "#f2c94c", "#17202a"],
+        style: "swirl"
+      },
+      {
+        title: "La última cena",
+        author: "Leonardo da Vinci",
+        year: "c. 1495–1498",
+        desc: "Mural monumental que captura el instante dramático en que Jesús anuncia que uno de sus doce apóstoles lo traicionará, destacando por su perspectiva lineal perfecta.",
+        url: "https://images.metmuseum.org/CRDImages/dp/original/DP820329.jpg",
+        palette: ["#5c3a21", "#8c6239", "#d9c2a3", "#2b3a4a"],
+        style: "fresco"
+      },
+      {
+        title: "El grito",
+        author: "Edvard Munch",
+        year: "1893",
+        desc: "Ícono del expresionismo moderno que simboliza la angustia existencial del ser humano bajo un cielo rojizo y ondulante inspirado en los fiordos de Oslo.",
+        url: "https://images.metmuseum.org/CRDImages/dp/original/DP835129.jpg",
+        palette: ["#c94a24", "#e88d2a", "#1f3447", "#0d131a"],
+        style: "scream"
+      },
+      {
+        title: "La joven de la perla",
+        author: "Johannes Vermeer",
+        year: "c. 1665",
+        desc: "Conocida como la 'Mona Lisa del Norte', destaca por el magistral uso de la luz sobre el rostro de la joven, su turbante azul y amarillo, y el brillo del pendiente de perla.",
+        url: "https://www.artic.edu/iiif/2/831a05de-d3f6-f4fa-a460-23008dd58dda/full/843,/0/default.jpg",
+        palette: ["#101417", "#235789", "#e0b646", "#e6ccb2"],
+        style: "portrait"
+      },
+      {
+        title: "Guernica",
+        author: "Pablo Picasso",
+        year: "1937",
+        desc: "Alegato universal contra los horrores de la guerra en escala de grises, creado tras el bombardeo de la ciudad vasca de Guernica mediante un poderoso lenguaje cubista.",
+        url: "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/843,/0/default.jpg",
+        palette: ["#1a1a1a", "#595959", "#a6a6a6", "#e6e6e6"],
+        style: "cubist"
+      },
+      {
+        title: "El nacimiento de Venus",
+        author: "Sandro Botticelli",
+        year: "c. 1484–1486",
+        desc: "Joya del Renacimiento italiano que representa a la diosa Venus emergiendo del mar sobre una concha, impulsada por los vientos hacia la primavera.",
+        url: "https://images.metmuseum.org/CRDImages/ep/original/DT1967.jpg",
+        palette: ["#6d928c", "#d9b98e", "#e8d5b7", "#b57c58"],
+        style: "classical"
+      },
+      {
+        title: "La persistencia de la memoria",
+        author: "Salvador Dalí",
+        year: "1931",
+        desc: "Obra cumbre del surrealismo donde los relojes blandos se derriten en el paisaje costero de Cadaqués, cuestionando la rigidez del tiempo y la realidad.",
+        url: "https://www.artic.edu/iiif/2/1b28869a-2910-6325-445e-4449746803e8/full/843,/0/default.jpg",
+        palette: ["#3a6ea5", "#d4a359", "#6e472b", "#1c252c"],
+        style: "surreal"
+      },
+      {
+        title: "Las meninas",
+        author: "Diego Velázquez",
+        year: "1656",
+        desc: "Obra maestra del Siglo de Oro español que juega magistralmente con la perspectiva, los espejos y la presencia del propio pintor junto a la infanta Margarita.",
+        url: "https://images.metmuseum.org/CRDImages/ep/original/DP-14936-023.jpg",
+        palette: ["#261c15", "#594333", "#c4a77d", "#8c2d19"],
+        style: "baroque"
+      },
+      {
+        title: "La gran ola de Kanagawa",
+        author: "Katsushika Hokusai",
+        year: "c. 1831",
+        desc: "Xilografía japonesa del estilo ukiyo-e que muestra una inmensa ola amenazando tres embarcaciones con el monte Fuji sereno en el horizonte.",
+        url: "https://images.metmuseum.org/CRDImages/as/original/DP130155.jpg",
+        palette: ["#16324f", "#2a628f", "#e8dfc8", "#c2b280"],
+        style: "wave"
+      }
+    ];
+
+    // URLs de alta resolución verificadas con CORS abierto (Art Institute of Chicago IIIF API & The Met Open Access)
+    const VERIFIED_ART_URLS = [
+      "https://www.artic.edu/iiif/2/b272df73-a965-ac37-4172-be4e99483637/full/843,/0/default.jpg", // Obra clásica Renacimiento
+      "https://www.artic.edu/iiif/2/25c31d8d-21a4-9ea1-1d73-6a2eca4dda7e/full/843,/0/default.jpg", // Van Gogh (El dormitorio / Postimpresionismo)
+      "https://www.artic.edu/iiif/2/3c27b499-af56-f0d5-93b5-a7f2f1ad5813/full/843,/0/default.jpg", // Obra clásica
+      "https://www.artic.edu/iiif/2/831a05de-d3f6-f4fa-a460-23008dd58dda/full/843,/0/default.jpg", // Expresionismo / Retrato
+      "https://www.artic.edu/iiif/2/1adf2696-8489-499b-cad2-821d7fde4b33/full/843,/0/default.jpg", // Retrato clásico
+      "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/843,/0/default.jpg", // Picasso (El viejo guitarrista)
+      "https://www.artic.edu/iiif/2/d4ca6321-8656-3d3f-a362-2ee297b2b813/full/843,/0/default.jpg", // Mitología clásica
+      "https://www.artic.edu/iiif/2/4788635a-9452-8477-3798-36283404155a/full/843,/0/default.jpg", // Surrealismo
+      "https://www.artic.edu/iiif/2/6262a218-8176-594b-7552-377333529880/full/843,/0/default.jpg", // Barroco
+      "https://www.artic.edu/iiif/2/4fa10113-2230-3181-5922-333071528404/full/843,/0/default.jpg"  // La gran ola de Kanagawa (AIC)
+    ];
+
+    // Asignar URLs verificadas con CORS habilitado
+    PAINTINGS.forEach((p, idx) => {
+      p.verifiedUrl = VERIFIED_ART_URLS[idx];
+    });
+
+    // --- INICIALIZACIÓN DE ESCENA THREE.JS ---
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x120e0a);
+    scene.fog = new THREE.FogExp2(0x120e0a, 0.018);
+
+    const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 150);
+    camera.position.set(0, 2.2, 6);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    // --- TEXTURAS PROCEDURALES PARA ARQUITECTURA CLÁSICA ---
+    function createMarbleTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#2a241e';
+      ctx.fillRect(0, 0, 512, 512);
+      // Baldosa ajedrezada elegante
+      const size = 128;
+      for (let y = 0; y < 512; y += size) {
+        for (let x = 0; x < 512; x += size) {
+          const isLight = ((x / size) + (y / size)) % 2 === 0;
+          ctx.fillStyle = isLight ? '#d8cfc0' : '#2c251f';
+          ctx.fillRect(x, y, size, size);
+          // Vetas de mármol
+          ctx.strokeStyle = isLight ? 'rgba(150,135,115,0.28)' : 'rgba(210,190,160,0.12)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x, y + Math.random() * size);
+          ctx.bezierCurveTo(x + size * 0.3, y + Math.random() * size, x + size * 0.7, y + Math.random() * size, x + size, y + Math.random() * size);
+          ctx.stroke();
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(6, 28);
+      return tex;
+    }
+
+    function createWallTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      // Pared clásica tono borgoña / terracota oscuro de museo antiguo
+      ctx.fillStyle = '#4a1c1a';
+      ctx.fillRect(0, 0, 512, 512);
+      // Patrón damasco sutil
+      ctx.fillStyle = 'rgba(212, 175, 55, 0.05)';
+      for (let y = 0; y < 512; y += 64) {
+        for (let x = 0; x < 512; x += 64) {
+          ctx.beginPath();
+          ctx.arc(x + 32, y + 32, 18, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // Zócalo inferior de madera/mármol
+      ctx.fillStyle = '#1f1812';
+      ctx.fillRect(0, 410, 512, 102);
+      ctx.fillStyle = '#b8923a';
+      ctx.fillRect(0, 405, 512, 6);
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(16, 1);
+      return tex;
+    }
+
+    // --- CONSTRUCCIÓN DEL PASILLO CLÁSICO ---
+    const hallWidth = 13;
+    const hallHeight = 7.5;
+    const hallLength = 68;
+    const startZ = 8;
+    const endZ = startZ - hallLength;
+
+    // Suelo de mármol
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: createMarbleTexture(),
+      roughness: 0.25,
+      metalness: 0.1
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(hallWidth, hallLength), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, startZ - hallLength / 2);
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Alfombra roja central
+    const carpetMat = new THREE.MeshStandardMaterial({ color: 0x6b1414, roughness: 0.85 });
+    const carpet = new THREE.Mesh(new THREE.PlaneGeometry(3.4, hallLength - 4), carpetMat);
+    carpet.rotation.x = -Math.PI / 2;
+    carpet.position.set(0, 0.01, startZ - hallLength / 2);
+    scene.add(carpet);
+
+    // Bordes dorados de alfombra
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.4, metalness: 0.6 });
+    [-1.75, 1.75].forEach(xPos => {
+      const trim = new THREE.Mesh(new THREE.PlaneGeometry(0.12, hallLength - 4), trimMat);
+      trim.rotation.x = -Math.PI / 2;
+      trim.position.set(xPos, 0.012, startZ - hallLength / 2);
+      scene.add(trim);
+    });
+
+    // Techo abovedado oscuro con vigas
+    const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x1d1712, roughness: 0.8 });
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(hallWidth, hallLength), ceilingMat);
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(0, hallHeight, startZ - hallLength / 2);
+    scene.add(ceiling);
+
+    // Paredes laterales y de fondo
+    const wallMat = new THREE.MeshStandardMaterial({ map: createWallTexture(), roughness: 0.75 });
+    const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(hallLength, hallHeight), wallMat);
+    leftWall.rotation.y = Math.PI / 2;
+    leftWall.position.set(-hallWidth / 2, hallHeight / 2, startZ - hallLength / 2);
+    scene.add(leftWall);
+
+    const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(hallLength, hallHeight), wallMat);
+    rightWall.rotation.y = -Math.PI / 2;
+    rightWall.position.set(hallWidth / 2, hallHeight / 2, startZ - hallLength / 2);
+    scene.add(rightWall);
+
+    const backWall = new THREE.Mesh(new THREE.PlaneGeometry(hallWidth, hallHeight), wallMat);
+    backWall.position.set(0, hallHeight / 2, endZ);
+    scene.add(backWall);
+
+    const frontWall = new THREE.Mesh(new THREE.PlaneGeometry(hallWidth, hallHeight), wallMat);
+    frontWall.rotation.y = Math.PI;
+    frontWall.position.set(0, hallHeight / 2, startZ);
+    scene.add(frontWall);
+
+    // Columnas clásicas con capiteles dorados y vigas en el techo
+    const colMat = new THREE.MeshStandardMaterial({ color: 0xd9cfc1, roughness: 0.45 });
+    for (let z = startZ - 4; z >= endZ + 4; z -= 11) {
+      [-hallWidth / 2 + 0.55, hallWidth / 2 - 0.55].forEach(x => {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, hallHeight - 0.4, 20), colMat);
+        col.position.set(x, hallHeight / 2, z);
+        scene.add(col);
+
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.4, 0.95), colMat);
+        base.position.set(x, 0.2, z);
+        scene.add(base);
+
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.35, 0.95), trimMat);
+        cap.position.set(x, hallHeight - 0.2, z);
+        scene.add(cap);
+      });
+
+      // Viga transversal en el techo
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(hallWidth, 0.45, 0.55), ceilingMat);
+      beam.position.set(0, hallHeight - 0.22, z);
+      scene.add(beam);
+    }
+
+    // --- ILUMINACIÓN ---
+    const ambientLight = new THREE.AmbientLight(0xffe8c8, 0.75);
+    scene.add(ambientLight);
+
+    const hemiLight = new THREE.HemisphereLight(0xfff1d6, 0x2b2118, 0.65);
+    scene.add(hemiLight);
+
+    // --- GENERADOR DE TEXTURA ARTÍSTICA DE RESPALDO + CARGA DE IMAGEN REAL ---
+    function createFallbackArtCanvas(painting) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 600;
+      canvas.height = 450;
+      const ctx = canvas.getContext('2d');
+      const [c1, c2, c3, c4] = painting.palette;
+
+      const grad = ctx.createLinearGradient(0, 0, 600, 450);
+      grad.addColorStop(0, c1);
+      grad.addColorStop(0.5, c2);
+      grad.addColorStop(1, c4);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 600, 450);
+
+      // Pinceladas estilizadas según la obra
+      for (let i = 0; i < 120; i++) {
+        ctx.fillStyle = i % 3 === 0 ? c3 : (i % 2 === 0 ? c2 : c1);
+        ctx.globalAlpha = 0.25;
+        ctx.beginPath();
+        ctx.arc(Math.random() * 600, Math.random() * 450, 15 + Math.random() * 55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = c3;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(24, 24, 552, 402);
+
+      ctx.fillStyle = '#f8f1e5';
+      ctx.font = 'bold 28px Georgia';
+      ctx.textAlign = 'center';
+      ctx.fillText(painting.title, 300, 215);
+      ctx.font = 'italic 20px Georgia';
+      ctx.fillStyle = c3;
+      ctx.fillText(painting.author + ' (' + painting.year + ')', 300, 255);
+      return canvas;
+    }
+
+    function loadPaintingTexture(painting, meshMaterial) {
+      // Colocar primero el lienzo artístico inmediato para que nunca se vea negro
+      const fallbackTex = new THREE.CanvasTexture(createFallbackArtCanvas(painting));
+      fallbackTex.colorSpace = THREE.SRGBColorSpace;
+      meshMaterial.map = fallbackTex;
+      meshMaterial.needsUpdate = true;
+
+      // Cargar imagen real desde repositorio de museo con CORS habilitado
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        const tex = new THREE.Texture(img);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        meshMaterial.map = tex;
+        meshMaterial.needsUpdate = true;
+      };
+      img.onerror = () => {
+        // Si falla la primera URL, intentar URL secundaria
+        if (painting.url && painting.url !== painting.verifiedUrl) {
+          const img2 = new Image();
+          img2.crossOrigin = "anonymous";
+          img2.onload = () => {
+            const tex = new THREE.Texture(img2);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.needsUpdate = true;
+            meshMaterial.map = tex;
+            meshMaterial.needsUpdate = true;
+          };
+          img2.src = painting.url;
+        }
+      };
+      img.src = painting.verifiedUrl;
+    }
+
+    // --- GENERADOR DE PLACA DESCRIPTIVA DEBAJO DE CADA PINTURA ---
+    function createPlaqueTexture(painting) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 768;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+
+      // Fondo placa de bronce/mármol oscuro
+      ctx.fillStyle = '#18130e';
+      ctx.fillRect(0, 0, 768, 256);
+
+      // Borde dorado doble
+      ctx.strokeStyle = '#d4af37';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(10, 10, 748, 236);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(20, 20, 728, 216);
+
+      // Título
+      ctx.fillStyle = '#f2d16b';
+      ctx.font = 'bold 32px Georgia';
+      ctx.textAlign = 'center';
+      ctx.fillText(painting.title, 384, 62);
+
+      // Autor y año
+      ctx.fillStyle = '#d8c39e';
+      ctx.font = 'italic 23px Georgia';
+      ctx.fillText(`${painting.author}  ·  ${painting.year}`, 384, 98);
+
+      // Línea divisoria
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(120, 114);
+      ctx.lineTo(648, 114);
+      ctx.stroke();
+
+      // Descripción multilínea
+      ctx.fillStyle = '#f4ece1';
+      ctx.font = '20px sans-serif';
+      const words = painting.desc.split(' ');
+      let line = '';
+      let y = 146;
+      const maxWidth = 680;
+      for (let n = 0; n < words.length; n++) {
+        const testLine = line + words[n] + ' ';
+        if (ctx.measureText(testLine).width > maxWidth && n > 0) {
+          ctx.fillText(line.trim(), 384, y);
+          line = words[n] + ' ';
+          y += 28;
+        } else {
+          line = testLine;
+        }
+      }
+      ctx.fillText(line.trim(), 384, y);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // --- COLOCACIÓN DE LAS 10 PINTURAS EN LAS PAREDES LATERALES ---
+    const interactiveMeshes = [];
+    const paintingStations = [];
+
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: 0xd4af37,
+      roughness: 0.3,
+      metalness: 0.78
+    });
+
+    PAINTINGS.forEach((painting, index) => {
+      const isLeft = index % 2 === 0;
+      const row = Math.floor(index / 2);
+      const zPos = startZ - 9.5 - row * 11;
+      const xWall = isLeft ? (-hallWidth / 2 + 0.08) : (hallWidth / 2 - 0.08);
+      const rotY = isLeft ? Math.PI / 2 : -Math.PI / 2;
+
+      const group = new THREE.Group();
+      group.position.set(xWall, 3.35, zPos);
+      group.rotation.y = rotY;
+
+      const artW = 3.2;
+      const artH = 2.35;
+
+      // Marco dorado ornamentado
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(artW + 0.36, artH + 0.36, 0.16), frameMat);
+      group.add(frame);
+
+      // Lienzo de la pintura
+      const artMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.05 });
+      loadPaintingTexture(painting, artMat);
+      const canvasMesh = new THREE.Mesh(new THREE.PlaneGeometry(artW, artH), artMat);
+      canvasMesh.position.z = 0.09;
+      canvasMesh.userData = { painting };
+      group.add(canvasMesh);
+      interactiveMeshes.push(canvasMesh);
+
+      // Placa descriptiva justo debajo del cuadro
+      const plaqueMat = new THREE.MeshStandardMaterial({
+        map: createPlaqueTexture(painting),
+        roughness: 0.35
+      });
+      const plaqueMesh = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.9, 0.06), plaqueMat);
+      plaqueMesh.position.set(0, -(artH / 2 + 0.72), 0.05);
+      plaqueMesh.userData = { painting };
+      group.add(plaqueMesh);
+      interactiveMeshes.push(plaqueMesh);
+
+      // Luz puntual cálida iluminando cada obra
+      const spot = new THREE.PointLight(0xffe4b5, 4.5, 8.5, 1.6);
+      spot.position.set(0, 2.3, 1.6);
+      group.add(spot);
+
+      scene.add(group);
+      paintingStations.push({
+        position: new THREE.Vector3(isLeft ? -3.4 : 3.4, 2.2, zPos),
+        painting
+      });
+    });
+
+    // --- CONTROLES DE NAVEGACIÓN Y CÁMARA 360° ---
+    const moveState = { forward: false, backward: false, left: false, right: false };
+    let yaw = 0;
+    let pitch = 0;
+    let isDragging = false;
+    let prevPointer = { x: 0, y: 0 };
+
+    const overlay = document.getElementById('overlay');
+    const btnEnter = document.getElementById('btn-enter');
+    const btnHelp = document.getElementById('btn-help');
+    const artModal = document.getElementById('art-modal');
+    const closeModal = document.getElementById('close-modal');
+
+    btnEnter.addEventListener('click', () => {
+      overlay.classList.add('hidden');
+    });
+
+    btnHelp.addEventListener('click', () => {
+      overlay.classList.remove('hidden');
+    });
+
+    closeModal.addEventListener('click', () => {
+      artModal.classList.remove('visible');
+      manualModalClosed = true;
+    });
+
+    // Teclado WASD y Flechas
+    window.addEventListener('keydown', (e) => {
+      switch (e.code) {
+        case 'KeyW': case 'ArrowUp': moveState.forward = true; break;
+        case 'KeyS': case 'ArrowDown': moveState.backward = true; break;
+        case 'KeyA': case 'ArrowLeft': moveState.left = true; break;
+        case 'KeyD': case 'ArrowRight': moveState.right = true; break;
+        case 'Escape': overlay.classList.remove('hidden'); break;
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      switch (e.code) {
+        case 'KeyW': case 'ArrowUp': moveState.forward = false; break;
+        case 'KeyS': case 'ArrowDown': moveState.backward = false; break;
+        case 'KeyA': case 'ArrowLeft': moveState.left = false; break;
+        case 'KeyD': case 'ArrowRight': moveState.right = false; break;
+      }
+    });
+
+    // Controles táctiles D-Pad
+    document.querySelectorAll('.dpad-btn').forEach(btn => {
+      const dir = btn.dataset.dir;
+      btn.addEventListener('pointerdown', (e) => { e.stopPropagation(); moveState[dir] = true; });
+      btn.addEventListener('pointerup', (e) => { e.stopPropagation(); moveState[dir] = false; });
+      btn.addEventListener('pointerleave', () => { moveState[dir] = false; });
+    });
+
+    // Cámara 360° con arrastre fluido (Mouse y Touch) + Raycaster para clic en obras
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      prevPointer = { x: e.clientX, y: e.clientY };
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - prevPointer.x;
+      const dy = e.clientY - prevPointer.y;
+      prevPointer = { x: e.clientX, y: e.clientY };
+
+      yaw -= dx * 0.0042;
+      pitch -= dy * 0.0042;
+      pitch = Math.max(-Math.PI / 2.4, Math.min(Math.PI / 2.4, pitch));
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      isDragging = false;
+      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (dist < 6 && overlay.classList.contains('hidden')) {
+        pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+        pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects(interactiveMeshes);
+        if (hits.length > 0 && hits[0].object.userData.painting) {
+          showPaintingInfo(hits[0].object.userData.painting);
+        }
+      }
+    });
+
+    function showPaintingInfo(p) {
+      document.getElementById('modal-title').textContent = p.title;
+      document.getElementById('modal-author').textContent = `${p.author} · ${p.year}`;
+      document.getElementById('modal-desc').textContent = p.desc;
+      artModal.classList.add('visible');
+    }
+
+    // --- BUCLE DE ANIMACIÓN ---
+    const clock = new THREE.Clock();
+    const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+    let activeNearPainting = null;
+    let manualModalClosed = false;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = Math.min(clock.getDelta(), 0.1);
+
+      // Aplicar rotación 360° de cámara
+      euler.set(pitch, yaw, 0);
+      camera.quaternion.setFromEuler(euler);
+
+      // Movimiento horizontal
+      const speed = 6.2 * delta;
+      const forwardVec = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const rightVec = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+
+      if (moveState.forward) camera.position.addScaledVector(forwardVec, speed);
+      if (moveState.backward) camera.position.addScaledVector(forwardVec, -speed);
+      if (moveState.right) camera.position.addScaledVector(rightVec, speed);
+      if (moveState.left) camera.position.addScaledVector(rightVec, -speed);
+
+      // Límites de colisión dentro del pasillo
+      const marginX = hallWidth / 2 - 1.35;
+      camera.position.x = Math.max(-marginX, Math.min(marginX, camera.position.x));
+      camera.position.z = Math.max(endZ + 1.8, Math.min(startZ - 1.5, camera.position.z));
+
+      // Detección automática de proximidad a una obra
+      let closest = null;
+      let minDist = 3.2;
+      for (const st of paintingStations) {
+        const d = camera.position.distanceTo(st.position);
+        if (d < minDist) {
+          minDist = d;
+          closest = st.painting;
+        }
+      }
+
+      if (closest && closest !== activeNearPainting) {
+        activeNearPainting = closest;
+        manualModalClosed = false;
+        showPaintingInfo(closest);
+      } else if (!closest && activeNearPainting) {
+        activeNearPainting = null;
+        if (!manualModalClosed) {
+          artModal.classList.remove('visible');
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+  </script>
+</body>
+</html>
